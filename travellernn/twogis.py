@@ -1,5 +1,6 @@
 """Клиент 2GIS Places API: поиск и фильтрация мест."""
 import logging
+import re
 import time
 from typing import Optional
 
@@ -11,14 +12,22 @@ logger = logging.getLogger(__name__)
 
 CATALOG_URL = "https://catalog.api.2gis.com/3.0/items"
 
+# Подстроки в названии, по которым место считается нетуристическим.
+# Было "авто" (вырезало Автозаводский парк) и "куб" (вырезало "Кубань...") -> теперь точнее.
 SKIP_KEYWORDS = [
-    "школа", "дворец бракосочетания", "автомобиль", "магазин",
-    "комиссионный", "пианино", "куб", "офис", "банк", "салон",
-    "аптека", "ремонт", "ритуал", "похорон", "гроб", "надгроб", "кладбищ", "кремаци",
-    "офис", "магазин", "услуги", "салон", "агентств", "нотариус", "юрист", "страхов", "строй", "ветеринар",
-    "аптек", "тату", "медицин", "клиник", "авто", "аренда", "оптика",
-    "фастфуд", "строй", "атракцион", "лабиринт", "музей иллюзий", "побег из тюрьмы"
+    "школа", "дворец бракосочетания", "автомобиль", "автосалон", "автосервис", "автомойк", "автозапчаст",
+    "автошкол", "автоцентр", "магазин", "комиссионный", "пианино", "офис", "банк", "салон",
+    "аптека", "аптек", "ремонт", "ритуал", "похорон", "гроб", "надгроб", "кладбищ", "кремаци",
+    "услуги", "агентств", "нотариус", "юрист", "страхов", "строй", "ветеринар",
+    "тату", "медицин", "клиник", "аренда", "оптика",
+    "фастфуд", "атракцион", "лабиринт", "музей иллюзий", "побег из тюрьмы"
 ]
+SKIP_WORDS_RE = re.compile(r"\bкуб\b")
+
+PAGE_SIZE = 10  # демо-ключ 2GIS: максимум 10; платный ключ: до 50
+MAX_PAGES = 3   # демо-ключ 2GIS: максимум 5 страниц
+MIN_RADIUS, MAX_RADIUS = 200, 5000
+FIELDS = "items.point,items.rubrics"
 
 
 def fetch_with_retries(session: requests.Session, url: str, params: dict) -> Optional[dict]:
@@ -35,42 +44,67 @@ def fetch_with_retries(session: requests.Session, url: str, params: dict) -> Opt
     return None
 
 
+def safe_radius(value) -> int:
+    """Радиус от модели не доверяем: число в разумных пределах, иначе RADIUS из настроек."""
+    try:
+        radius = int(float(value))
+    except (TypeError, ValueError):
+        return config.RADIUS
+    return max(MIN_RADIUS, min(MAX_RADIUS, radius))
+
+
 def search_places(lat: float, lon: float, plan: dict) -> list:
     all_items = []
-    base_params = {"point": f"{lon},{lat}", "radius": plan['radius'], "key": config.DGIS_API_KEY}
+    base_params = {
+        "point": f"{lon},{lat}",
+        "radius": safe_radius(plan.get('radius')),
+        "key": config.DGIS_API_KEY,
+        "fields": FIELDS,
+        "page_size": PAGE_SIZE,
+    }
 
     with requests.Session() as session:
         for query in plan['queries']:
             params = base_params.copy()
             params["q"] = query
-            params["page_size"] = 10
             params["page"] = 1
-            while True:
+            while params["page"] <= MAX_PAGES:
                 data = fetch_with_retries(session, CATALOG_URL, params)
+                if data is None and "fields" in params:
+                    # на случай, если ключу недоступны доп. поля: повторяем без них
+                    base_params.pop("fields", None)
+                    params.pop("fields", None)
+                    data = fetch_with_retries(session, CATALOG_URL, params)
                 if not data:
                     break
-                items = data.get("result", {}).get("items", [])
+                items = (data.get("result") or {}).get("items") or []
                 if not items:
                     break
                 all_items.extend(items)
-                if len(items) < 10:
+                if len(items) < PAGE_SIZE or len(all_items) >= config.MAX_RESULTS * 2:
                     break
                 params["page"] += 1
     return all_items
 
 
 def filter_items(items: list) -> list:
-    return [item for item in items
-            if not any(skip in item.get("name", "").lower() for skip in SKIP_KEYWORDS)]
+    result = []
+    for item in items:
+        name = (item.get("name") or "").lower()
+        if any(skip in name for skip in SKIP_KEYWORDS) or SKIP_WORDS_RE.search(name):
+            continue
+        result.append(item)
+    return result
 
 
 def unique_items(items: list) -> list:
+    """Убираем дубли по id объекта (одно место приходит по нескольким запросам)."""
     seen = set()
     unique = []
     for i in items:
-        name = i.get("name", "")
-        if name not in seen:
-            seen.add(name)
+        key = i.get("id") or i.get("name", "")
+        if key not in seen:
+            seen.add(key)
             unique.append(i)
         if len(unique) >= config.MAX_RESULTS:
             break
