@@ -10,6 +10,13 @@ DGIS_API_KEY = os.getenv("DGIS_API_KEY")
 GIGACHAT_CLIENT_ID = os.getenv("GIGACHAT_CLIENT_ID")
 GIGACHAT_CLIENT_SECRET = os.getenv("GIGACHAT_CLIENT_SECRET")
 RADIUS = int(os.getenv("RADIUS", "1500"))
+# GigaChat: целевой адрес API с 17.07.2026 (старый gigachat.devices.sberbank.ru отключается 25.12.2026)
+GIGACHAT_API_URL = os.getenv("GIGACHAT_API_URL", "https://api.giga.chat/v1").rstrip("/")
+GIGACHAT_AUTH_URL = os.getenv("GIGACHAT_AUTH_URL", "https://ngw.devices.sberbank.ru:9443/api/v2/oauth")
+GIGACHAT_SCOPE = os.getenv("GIGACHAT_SCOPE", "GIGACHAT_API_PERS")
+GIGACHAT_MODEL = os.getenv("GIGACHAT_MODEL", "GigaChat-2-Max")
+# Путь к корневому сертификату НУЦ Минцифры (.pem). Если не задан, проверка TLS отключена, как раньше.
+GIGACHAT_CA_BUNDLE = os.getenv("GIGACHAT_CA_BUNDLE", "")
 REQUEST_TIMEOUT = 10
 GIGACHAT_TIMEOUT = 30
 MAX_RESULTS = 50
