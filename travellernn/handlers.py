@@ -1,5 +1,5 @@
 """Обработчики сообщений Telegram-бота."""
-import re
+import logging
 
 import telebot
 from telebot import types
@@ -9,12 +9,19 @@ from travellernn.planner import (build_fallback_prompt, build_route_prompt, extr
                                  get_search_plan, plan_walk)
 from travellernn.state import user_data, user_lock
 from travellernn.twogis import filter_items, search_places, unique_items
-from travellernn.utils import split_message
+from travellernn.utils import parse_duration, split_message
+
+logger = logging.getLogger(__name__)
+
+MAX_PROMPT_LEN = 200
+CUSTOM_TIME_BUTTON = "ввести своё время"
 
 
 def register_handlers(bot: telebot.TeleBot) -> None:
     @bot.message_handler(commands=['start'])
     def start_cmd(message: types.Message):
+        with user_lock:
+            user_data.pop(message.chat.id, None)  # /start всегда начинает диалог заново
         bot.send_message(message.chat.id,
                          "Привет! Чем ты увлекаешься? (например: история, архитектура, парки, музеи, панорамы и т.д.)")
 
@@ -22,7 +29,7 @@ def register_handlers(bot: telebot.TeleBot) -> None:
                          content_types=['text'])
     def receive_prompt(message: types.Message):
         chat_id = message.chat.id
-        prompt = message.text.strip()
+        prompt = message.text.strip()[:MAX_PROMPT_LEN]
         if not prompt or prompt.startswith('/'):
             bot.send_message(chat_id, "Некорректный запрос. Попробуйте снова.")
             return
@@ -46,25 +53,30 @@ def register_handlers(bot: telebot.TeleBot) -> None:
         chat_id = message.chat.id
         text = message.text.strip().lower()
 
-        predefined_times = {"30 минут": 0.5, "1 час": 1, "2 часа": 2, "3 часа": 3}
+        if text == CUSTOM_TIME_BUTTON:
+            bot.send_message(chat_id, "Напишите, сколько времени у вас есть, например: 1.5 часа или 45 минут",
+                             reply_markup=types.ReplyKeyboardRemove())
+            return
 
-        if text in predefined_times:
-            duration_hours = predefined_times[text]
-        else:
-            match = re.search(r"[\d,.]+", text)
-            if match:
-                duration_hours = float(match.group().replace(',', '.'))
-            else:
-                duration_hours = 1
+        duration_hours = parse_duration(text)
+        if duration_hours is None:
+            bot.send_message(chat_id, "Не удалось распознать время 🤔 Напишите числом, например: 1.5 часа или 45 минут")
+            return
 
         with user_lock:
             user_data[chat_id]['duration'] = duration_hours
 
         bot.send_message(
             chat_id,
-            f"Отлично! Выделено {duration_hours} ч. Теперь отправьте геопозицию 📍",
+            f"Отлично! Выделено {duration_hours:g} ч. Теперь отправьте геопозицию 📍",
             reply_markup=types.ReplyKeyboardRemove()
         )
+
+    def _safe_delete(chat_id: int, message_id: int) -> None:
+        try:
+            bot.delete_message(chat_id, message_id)
+        except Exception as e:  # сообщение уже удалено или нет прав: не критично
+            logger.warning("⚠️ Cannot delete message: %s", e)
 
     @bot.message_handler(content_types=['location'])
     def receive_location(message: types.Message):
@@ -109,7 +121,7 @@ def register_handlers(bot: telebot.TeleBot) -> None:
             route = generate_route(route_prompt)
 
             # 🧹 Удаляем сообщение “идет генерация” после завершения
-            bot.delete_message(chat_id, generating_msg.message_id)
+            _safe_delete(chat_id, generating_msg.message_id)
 
             if route:
                 for part in split_message(route):
@@ -117,6 +129,16 @@ def register_handlers(bot: telebot.TeleBot) -> None:
             else:
                 bot.send_message(chat_id, "❌ Не удалось составить маршрут. Попробуйте снова позже.")
 
+        except Exception:
+            logger.exception("❌ Route generation failed")
+            _safe_delete(chat_id, generating_msg.message_id)
+            bot.send_message(chat_id, "❌ Что-то пошло не так. Попробуйте ещё раз позже: /start")
         finally:
             with user_lock:
                 user_data.pop(chat_id, None)
+
+    @bot.message_handler(func=lambda m: True, content_types=['text'])
+    def waiting_for_location(message: types.Message):
+        # сюда попадаем, когда интерес и время уже заданы, а пользователь пишет текст вместо геопозиции
+        bot.send_message(message.chat.id,
+                         "Жду геопозицию 📍 Нажмите скрепку → «Геопозиция». Чтобы начать заново: /start")

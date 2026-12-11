@@ -15,12 +15,12 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     logger.info("🤖 TravelerNN bot started. Waiting for commands...")
 
-    bot = telebot.TeleBot(config.BOT_TOKEN)
+    bot = telebot.TeleBot(config.BOT_TOKEN, num_threads=4)
     register_handlers(bot)
 
     bot.remove_webhook()  # очистить webhook перед polling
     time.sleep(1)
-    bot.infinity_polling()
+    bot.infinity_polling(timeout=20, long_polling_timeout=20)
 
 
 if __name__ == "__main__":

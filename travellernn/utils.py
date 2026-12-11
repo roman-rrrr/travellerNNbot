@@ -1,5 +1,7 @@
 """Небольшие вспомогательные функции без внешних зависимостей."""
 import math
+import re
+from typing import Optional
 
 from travellernn import config
 
@@ -32,3 +34,24 @@ def haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
 def walk_minutes(distance_m: float) -> int:
     """Оценка времени пешего перехода по прямому расстоянию, минуты (минимум 1)."""
     return max(1, round(distance_m * DETOUR_FACTOR / WALK_SPEED_M_PER_MIN))
+
+
+MIN_HOURS, MAX_HOURS = 0.25, 8.0
+_PRESETS = {"30 минут": 0.5, "1 час": 1.0, "2 часа": 2.0, "3 часа": 3.0}
+
+
+def parse_duration(text: str) -> Optional[float]:
+    """Текст пользователя -> часы (0.25..8). None, если число не найдено.
+
+    Понимает кнопки, «1.5», «1,5 часа», «45 мин», «90 минут».
+    """
+    text = (text or "").strip().lower()
+    if text in _PRESETS:
+        return _PRESETS[text]
+    match = re.search(r"\d+(?:[.,]\d+)?", text)
+    if not match:
+        return None
+    value = float(match.group().replace(",", "."))
+    if re.search(r"мин|min", text):
+        value /= 60
+    return round(max(MIN_HOURS, min(MAX_HOURS, value)), 2)
