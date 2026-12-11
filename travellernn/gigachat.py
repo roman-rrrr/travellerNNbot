@@ -87,7 +87,8 @@ def get_gigachat_token() -> Optional[str]:
             return None
 
 
-def call_gigachat(prompt: str, max_tokens: int = 1500) -> Optional[str]:
+def call_gigachat(prompt: str, max_tokens: int = 1500, system: Optional[str] = None,
+                  temperature: Optional[float] = None) -> Optional[str]:
     for attempt in range(2):
         token = get_gigachat_token()
         if not token:
@@ -97,11 +98,16 @@ def call_gigachat(prompt: str, max_tokens: int = 1500) -> Optional[str]:
             "Content-Type": "application/json",
             "Accept": "application/json"
         }
+        messages = [{"role": "user", "content": prompt}]
+        if system:
+            messages.insert(0, {"role": "system", "content": system})
         data = {
             "model": config.GIGACHAT_MODEL,
-            "messages": [{"role": "user", "content": prompt}],
+            "messages": messages,
             "max_tokens": max_tokens
         }
+        if temperature is not None:
+            data["temperature"] = temperature
         try:
             resp = requests.post(
                 f"{config.GIGACHAT_API_URL}/chat/completions",

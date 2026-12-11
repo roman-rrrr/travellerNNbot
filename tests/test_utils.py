@@ -12,3 +12,12 @@ def test_split_message_respects_limit_and_keeps_text():
     assert len(parts) > 1
     assert all(len(p) <= config.TG_MSG_LIMIT for p in parts)
     assert "".join(parts) == text
+
+
+def test_haversine_and_walk_minutes():
+    from travellernn.utils import haversine_m, walk_minutes
+    assert haversine_m(56.3, 44.0, 56.3, 44.0) == 0
+    d = haversine_m(56.3287, 44.0020, 56.3300, 44.0100)  # кремль -> Чкаловская лестница, ~0.5 км
+    assert 400 < d < 600
+    assert walk_minutes(0) == 1
+    assert walk_minutes(750) == 13  # 750 * 1.3 / 75

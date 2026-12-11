@@ -5,7 +5,8 @@ import telebot
 from telebot import types
 
 from travellernn import config
-from travellernn.planner import build_route_prompt, generate_route, get_search_plan
+from travellernn.planner import (build_fallback_prompt, build_route_prompt, extract_places, generate_route,
+                                 get_search_plan, plan_walk)
 from travellernn.state import user_data, user_lock
 from travellernn.twogis import filter_items, search_places, unique_items
 from travellernn.utils import split_message
@@ -97,10 +98,15 @@ def register_handlers(bot: telebot.TeleBot) -> None:
                                       generating_msg.message_id)
                 return
 
-            items = unique_items(items)
-            names = [p.get("name", "Без названия") for p in items[:config.MAX_GIGACHAT_PLACES]]
+            places = extract_places(unique_items(items), lat, lon)
+            stops = plan_walk(places, lat, lon, duration_hours)
+            if stops:
+                route_prompt = build_route_prompt(lat, lon, duration_hours, prompt, stops)
+            else:
+                route_prompt = build_fallback_prompt(lat, lon, duration_hours, prompt,
+                                                     places[:config.MAX_GIGACHAT_PLACES])
 
-            route = generate_route(build_route_prompt(lat, lon, duration_hours, prompt, names))
+            route = generate_route(route_prompt)
 
             # 🧹 Удаляем сообщение “идет генерация” после завершения
             bot.delete_message(chat_id, generating_msg.message_id)
