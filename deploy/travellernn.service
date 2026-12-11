@@ -1,0 +1,16 @@
+[Unit]
+Description=TouristNN Telegram bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/opt/travellernn
+EnvironmentFile=/opt/travellernn/.env
+ExecStart=/opt/travellernn/.venv/bin/python main.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
