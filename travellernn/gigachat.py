@@ -27,7 +27,10 @@ def _verify() -> Union[bool, str]:
     return False
 
 
-def _auth_b64() -> str:
+def _auth_key() -> str:
+    """Authorization Key: готовый из .env или собранный из client_id:client_secret."""
+    if config.GIGACHAT_AUTH_KEY:
+        return config.GIGACHAT_AUTH_KEY
     auth_string = f"{config.GIGACHAT_CLIENT_ID}:{config.GIGACHAT_CLIENT_SECRET}"
     return base64.b64encode(auth_string.encode()).decode()
 
@@ -65,7 +68,7 @@ def get_gigachat_token() -> Optional[str]:
             'Content-Type': 'application/x-www-form-urlencoded',
             'Accept': 'application/json',
             'RqUID': str(uuid.uuid4()),
-            'Authorization': f'Basic {_auth_b64()}'
+            'Authorization': f'Basic {_auth_key()}'
         }
         data = {'scope': config.GIGACHAT_SCOPE}
 

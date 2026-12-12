@@ -7,6 +7,9 @@ load_dotenv()
 
 BOT_TOKEN = os.getenv("BOT_TOKEN")
 DGIS_API_KEY = os.getenv("DGIS_API_KEY")
+# Authorization Key из кабинета GigaChat API (base64 от client_id:client_secret)
+GIGACHAT_AUTH_KEY = os.getenv("GIGACHAT_AUTH_KEY", "").strip()
+# Старый способ, оставлен для совместимости: если нет GIGACHAT_AUTH_KEY, ключ собирается из этих двух
 GIGACHAT_CLIENT_ID = os.getenv("GIGACHAT_CLIENT_ID")
 GIGACHAT_CLIENT_SECRET = os.getenv("GIGACHAT_CLIENT_SECRET")
 RADIUS = int(os.getenv("RADIUS", "1500"))
@@ -27,7 +30,8 @@ TG_MSG_LIMIT = 3000
 
 
 def validate_config() -> None:
-    if not BOT_TOKEN or not DGIS_API_KEY or not GIGACHAT_CLIENT_ID or not GIGACHAT_CLIENT_SECRET:
+    has_gigachat_key = GIGACHAT_AUTH_KEY or (GIGACHAT_CLIENT_ID and GIGACHAT_CLIENT_SECRET)
+    if not BOT_TOKEN or not DGIS_API_KEY or not has_gigachat_key:
         raise SystemExit(
-            "Missing environment variables: set BOT_TOKEN, DGIS_API_KEY, "
-            "GIGACHAT_CLIENT_ID, and GIGACHAT_CLIENT_SECRET")
+            "Missing environment variables: set BOT_TOKEN, DGIS_API_KEY "
+            "and GIGACHAT_AUTH_KEY (or GIGACHAT_CLIENT_ID + GIGACHAT_CLIENT_SECRET)")
