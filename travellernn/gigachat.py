@@ -20,11 +20,14 @@ _token_lock = threading.Lock()
 
 
 def _verify() -> Union[bool, str]:
-    """Путь к сертификату Минцифры, если он задан и существует, иначе False (как было раньше)."""
+    """Сертификат из GIGACHAT_CA_BUNDLE; иначе проверка TLS по GIGACHAT_VERIFY_SSL или режиму."""
     if config.GIGACHAT_CA_BUNDLE and os.path.isfile(config.GIGACHAT_CA_BUNDLE):
         return config.GIGACHAT_CA_BUNDLE
-    urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
-    return False
+    mode = config.GIGACHAT_VERIFY_SSL
+    verify = (mode not in ("0", "false", "no", "off")) if mode else bool(config.GIGACHAT_API_KEY)
+    if not verify:
+        urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+    return verify
 
 
 def _auth_key() -> str:
@@ -60,6 +63,8 @@ def _reset_token() -> None:
 
 def get_gigachat_token() -> Optional[str]:
     global _token, _token_expiry
+    if config.GIGACHAT_API_KEY:  # ключ AI Studio передаётся как Bearer, обмен на токен не нужен
+        return config.GIGACHAT_API_KEY
     with _token_lock:
         if _token and time.time() < _token_expiry:
             return _token
@@ -90,9 +95,26 @@ def get_gigachat_token() -> Optional[str]:
             return None
 
 
+def _payload(prompt: str, max_tokens: int, system: Optional[str], temperature: Optional[float],
+             minimal: bool) -> dict:
+    if minimal:  # запасной вариант: без system-роли и temperature
+        text = f"{system}\n\n{prompt}" if system else prompt
+        return {"model": config.GIGACHAT_MODEL, "messages": [{"role": "user", "content": text}],
+                "max_tokens": max_tokens}
+    messages = [{"role": "user", "content": prompt}]
+    if system:
+        messages.insert(0, {"role": "system", "content": system})
+    data = {"model": config.GIGACHAT_MODEL, "messages": messages, "max_tokens": max_tokens}
+    if temperature is not None:
+        data["temperature"] = temperature
+    return data
+
+
 def call_gigachat(prompt: str, max_tokens: int = 1500, system: Optional[str] = None,
                   temperature: Optional[float] = None) -> Optional[str]:
-    for attempt in range(2):
+    minimal = False
+    refreshed = False
+    for attempt in range(3):
         token = get_gigachat_token()
         if not token:
             return None
@@ -101,28 +123,34 @@ def call_gigachat(prompt: str, max_tokens: int = 1500, system: Optional[str] = N
             "Content-Type": "application/json",
             "Accept": "application/json"
         }
-        messages = [{"role": "user", "content": prompt}]
-        if system:
-            messages.insert(0, {"role": "system", "content": system})
-        data = {
-            "model": config.GIGACHAT_MODEL,
-            "messages": messages,
-            "max_tokens": max_tokens
-        }
-        if temperature is not None:
-            data["temperature"] = temperature
         try:
             resp = requests.post(
                 f"{config.GIGACHAT_API_URL}/chat/completions",
-                json=data,
+                json=_payload(prompt, max_tokens, system, temperature, minimal),
                 headers=headers,
                 timeout=config.GIGACHAT_TIMEOUT,
                 verify=_verify()
             )
-            if resp.status_code == 401 and attempt == 0:
+            if resp.status_code == 401 and not refreshed and not config.GIGACHAT_API_KEY:
+                refreshed = True
                 logger.warning("⚠️ GigaChat token rejected, refreshing")
                 _reset_token()
                 continue
+            if resp.status_code in (400, 422) and not minimal and (system or temperature is not None):
+                logger.warning("⚠️ GigaChat rejected the request (%s), retrying with a minimal payload",
+                               resp.status_code)
+                minimal = True
+                continue
+            if resp.status_code == 429 and attempt < 2:  # лимит запросов в минуту
+                try:
+                    delay = min(float(resp.headers.get("Retry-After", 3)), 10)
+                except (TypeError, ValueError):
+                    delay = 3
+                logger.warning("⚠️ GigaChat rate limit, waiting %.0f s", delay)
+                time.sleep(delay)
+                continue
+            if resp.status_code >= 400:
+                logger.error("❌ GigaChat HTTP %s: %s", resp.status_code, str(getattr(resp, "text", ""))[:300])
             resp.raise_for_status()
             result = resp.json()
             return result.get("choices", [{}])[0].get("message", {}).get("content")
