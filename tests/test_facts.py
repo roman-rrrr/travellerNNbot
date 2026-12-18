@@ -46,3 +46,8 @@ def test_trim_cuts_at_sentence():
     text = ("Предложение номер один. " * 60).strip()
     out = facts._trim(text)
     assert len(out) <= facts.MAX_CHARS and out.endswith(".")
+
+
+def test_http_headers_are_latin1_safe():
+    for value in facts.HEADERS.values():
+        value.encode("latin-1")  # иначе requests падает на каждом запросе: 'latin-1' codec can't encode

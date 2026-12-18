@@ -12,7 +12,8 @@ import requests
 logger = logging.getLogger(__name__)
 
 API_URL = "https://ru.wikipedia.org/w/api.php"
-HEADERS = {"User-Agent": "travellerNNbot/1.0 (учебный проект, Telegram-бот)"}
+# Заголовки HTTP кодируются в latin-1, поэтому только ASCII (кириллица здесь ломала каждый запрос)
+HEADERS = {"User-Agent": "travellerNNbot/1.0 (educational Telegram bot)"}
 CITY = "Нижний Новгород"
 TIMEOUT = 5
 MAX_CHARS = 700
