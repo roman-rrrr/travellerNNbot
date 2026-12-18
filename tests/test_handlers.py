@@ -74,6 +74,7 @@ def test_bad_duration_does_not_set_state(bot):
 
 def test_route_flow_and_failure_still_answers_and_cleans_state(bot, monkeypatch):
     items = [{"id": "1", "name": "Кремль", "point": {"lat": 56.3287, "lon": 44.002}}]
+    monkeypatch.setattr(handlers, "attach_facts", lambda stops: None)
     monkeypatch.setattr(handlers, "get_search_plan", lambda p: None)
     monkeypatch.setattr(handlers, "search_places", lambda lat, lon, plan: items)
     monkeypatch.setattr(handlers, "generate_route", lambda prompt: "МАРШРУТ")

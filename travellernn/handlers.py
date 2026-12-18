@@ -5,6 +5,7 @@ import telebot
 from telebot import types
 
 from travellernn import config
+from travellernn.facts import attach_facts
 from travellernn.planner import (build_fallback_prompt, build_route_prompt, extract_places, generate_route,
                                  get_search_plan, plan_walk)
 from travellernn.state import user_data, user_lock
@@ -113,6 +114,7 @@ def register_handlers(bot: telebot.TeleBot) -> None:
             places = extract_places(unique_items(items), lat, lon)
             stops = plan_walk(places, lat, lon, duration_hours)
             if stops:
+                attach_facts(stops)
                 route_prompt = build_route_prompt(lat, lon, duration_hours, prompt, stops)
             else:
                 route_prompt = build_fallback_prompt(lat, lon, duration_hours, prompt,

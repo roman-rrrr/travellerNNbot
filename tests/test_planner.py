@@ -48,3 +48,13 @@ def test_prompts_contain_data():
     assert "Кремль" in text and "Музеи" in text and "Итого" in text
     fb = planner.build_fallback_prompt(*START, 2, "история", places)
     assert "Кремль" in fb
+
+
+def test_route_prompt_includes_facts_or_marks_missing():
+    places = planner.extract_places([_item("Кремль", 56.3287, 44.002), _item("Сквер", 56.329, 44.003)], *START)
+    stops = planner.plan_walk(places, *START, 3)
+    stops[0]["facts"] = "Кремль построен в XVI веке."
+    text = planner.build_route_prompt(*START, 3, "история", stops)
+    assert "справка: Кремль построен в XVI веке." in text
+    assert "справка: нет данных" in text
+    assert "бери только из поля «справка»" in planner.ROUTE_SYSTEM_PROMPT
