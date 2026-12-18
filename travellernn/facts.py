@@ -9,13 +9,17 @@ from typing import Dict, List
 
 import requests
 
+from travellernn import config
+
 logger = logging.getLogger(__name__)
 
 API_URL = "https://ru.wikipedia.org/w/api.php"
+TAVILY_URL = "https://api.tavily.com/search"
 # Заголовки HTTP кодируются в latin-1, поэтому только ASCII (кириллица здесь ломала каждый запрос)
 HEADERS = {"User-Agent": "travellerNNbot/1.0 (educational Telegram bot)"}
 CITY = "Нижний Новгород"
 TIMEOUT = 5
+TAVILY_TIMEOUT = 10
 MAX_CHARS = 700
 WORKERS = 4
 # Общие слова (первые 5 букв): по ним статью не сопоставляем, иначе «Парк Победы» подойдёт к любому парку
@@ -36,7 +40,7 @@ def _trim(text: str) -> str:
     return cut[:end + 1] if end > 200 else cut.rstrip() + "…"
 
 
-def lookup(name: str) -> str:
+def wiki_lookup(name: str) -> str:
     """Вводная часть статьи Википедии о месте или пустая строка, если надёжной статьи нет."""
     main = name.split(",")[0].strip()
     wanted = _stems(main) - GENERIC
@@ -62,6 +66,37 @@ def lookup(name: str) -> str:
     except Exception as e:
         logger.warning("⚠️ Wikipedia lookup failed for %r: %s", name, e)
     return ""
+
+
+def tavily_lookup(name: str) -> str:
+    """Выдержки из веб-поиска Tavily (нужен TAVILY_API_KEY). Берём только страницы, где есть название места."""
+    if not config.TAVILY_API_KEY:
+        return ""
+    main = name.split(",")[0].strip()
+    wanted = _stems(main) - GENERIC
+    if not wanted:
+        return ""
+    payload = {"query": f"{main} {CITY} что это за место, история", "search_depth": "basic",
+               "max_results": 3, "include_answer": False}
+    try:
+        resp = requests.post(TAVILY_URL, json=payload, timeout=TAVILY_TIMEOUT,
+                             headers={"Authorization": f"Bearer {config.TAVILY_API_KEY}"})
+        resp.raise_for_status()
+        snippets = []
+        for item in (resp.json().get("results") or [])[:3]:
+            content = (item.get("content") or "").strip()
+            haystack = f"{item.get('title') or ''} {content}"
+            if content and _stems(haystack) & wanted and re.search(r"нижн|нижегород", haystack.lower()):
+                snippets.append(content)
+        return _trim(" ".join(snippets[:2]))
+    except Exception as e:
+        logger.warning("⚠️ Tavily lookup failed for %r: %s", name, e)
+    return ""
+
+
+def lookup(name: str) -> str:
+    """Сначала Википедия, при её отсутствии веб-поиск (если задан ключ)."""
+    return wiki_lookup(name) or tavily_lookup(name)
 
 
 def fetch_facts(names: List[str]) -> Dict[str, str]:
