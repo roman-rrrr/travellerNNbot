@@ -1,6 +1,8 @@
+import json
 import types
 
 import pytest
+from telebot import types as types_mod
 
 from travellernn import handlers
 from travellernn.state import user_data
@@ -77,6 +79,7 @@ def test_route_flow_and_failure_still_answers_and_cleans_state(bot, monkeypatch)
     monkeypatch.setattr(handlers, "attach_facts", lambda stops: None)
     monkeypatch.setattr(handlers, "get_search_plan", lambda p: None)
     monkeypatch.setattr(handlers, "search_places", lambda lat, lon, plan: items)
+    monkeypatch.setattr(handlers, "generate_story", lambda *a: None)  # JSON не получился -> текстовый маршрут
     monkeypatch.setattr(handlers, "generate_route", lambda prompt: "МАРШРУТ")
     for m in ["история", "1 час"]:
         bot.dispatch(text(m))
@@ -90,3 +93,26 @@ def test_route_flow_and_failure_still_answers_and_cleans_state(bot, monkeypatch)
         bot.dispatch(text(m))
     bot.dispatch(loc())
     assert "Что-то пошло не так" in bot.sent[-1] and user_data == {}
+
+
+def test_story_is_sent_per_stop_with_2gis_buttons(bot, monkeypatch):
+    items = [{"id": "1", "name": "Кремль", "point": {"lat": 56.3287, "lon": 44.002}},
+             {"id": "2", "name": "Лестница", "point": {"lat": 56.330, "lon": 44.010}}]
+    monkeypatch.setattr(handlers, "attach_facts", lambda stops: None)
+    monkeypatch.setattr(handlers, "get_search_plan", lambda p: None)
+    monkeypatch.setattr(handlers, "search_places", lambda lat, lon, plan: items)
+    story = {"title": "Т", "intro": "И", "tips": "Совет", "stops": [
+        {"story": "про кремль", "fun_fact": "факт"}, {"story": "про лестницу", "fun_fact": None}]}
+    monkeypatch.setattr(handlers, "generate_story", lambda *a: story)
+    markups = []
+    original = bot.send_message
+    bot.send_message = lambda chat_id, text, **kw: (markups.append(kw.get("reply_markup")), original(chat_id, text))[1]
+    for m in ["история", "1 час"]:
+        bot.dispatch(text(m))
+    bot.dispatch(loc())
+    assert bot.sent[-4].startswith("🧭 Т") and bot.sent[-3].startswith("1. Кремль")
+    assert bot.sent[-2].startswith("2. Лестница") and bot.sent[-1] == "💬 Совет"
+    buttons = [json.loads(m.to_json())["inline_keyboard"][0][0]["url"] for m in markups
+               if isinstance(m, types_mod.InlineKeyboardMarkup)]
+    assert len(buttons) == 2 and "pedestrian/from/44.0059,56.3269/to/44.002,56.3287" in buttons[0]
+    assert user_data == {}

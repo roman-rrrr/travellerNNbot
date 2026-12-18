@@ -30,6 +30,12 @@ MIN_RADIUS, MAX_RADIUS = 200, 5000
 FIELDS = "items.point,items.rubrics"
 
 
+def walk_url(from_lat: float, from_lon: float, to_lat: float, to_lon: float) -> str:
+    """Ссылка 2ГИС: пеший маршрут между двумя точками (формат lon,lat из документации 2ГИС)."""
+    return (f"https://2gis.ru/n_novgorod/routeSearch/rsType/pedestrian/"
+            f"from/{from_lon},{from_lat}/to/{to_lon},{to_lat}")
+
+
 def fetch_with_retries(session: requests.Session, url: str, params: dict) -> Optional[dict]:
     for attempt in range(1, config.RETRY_ATTEMPTS + 1):
         try:

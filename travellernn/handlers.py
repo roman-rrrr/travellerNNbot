@@ -6,10 +6,10 @@ from telebot import types
 
 from travellernn import config
 from travellernn.facts import attach_facts
-from travellernn.planner import (build_fallback_prompt, build_route_prompt, extract_places, generate_route,
-                                 get_search_plan, plan_walk)
+from travellernn.planner import (build_fallback_prompt, build_route_prompt, extract_places, format_header,
+                                 format_stop, generate_route, generate_story, get_search_plan, plan_walk)
 from travellernn.state import user_data, user_lock
-from travellernn.twogis import filter_items, search_places, unique_items
+from travellernn.twogis import filter_items, search_places, unique_items, walk_url
 from travellernn.utils import parse_duration, split_message
 
 logger = logging.getLogger(__name__)
@@ -79,6 +79,19 @@ def register_handlers(bot: telebot.TeleBot) -> None:
         except Exception as e:  # сообщение уже удалено или нет прав: не критично
             logger.warning("⚠️ Cannot delete message: %s", e)
 
+    def _send_story(chat_id: int, lat: float, lon: float, stops: list, story: dict) -> None:
+        """Заголовок, по сообщению на остановку (с кнопкой 2ГИС для участка пути), советы."""
+        bot.send_message(chat_id, format_header(story, stops))
+        prev_lat, prev_lon = lat, lon
+        for i, (stop, text) in enumerate(zip(stops, story["stops"]), 1):
+            markup = types.InlineKeyboardMarkup()
+            markup.add(types.InlineKeyboardButton(
+                "🗺 Дорога в 2ГИС", url=walk_url(prev_lat, prev_lon, stop["lat"], stop["lon"])))
+            bot.send_message(chat_id, format_stop(i, stop, text), reply_markup=markup)
+            prev_lat, prev_lon = stop["lat"], stop["lon"]
+        if story["tips"]:
+            bot.send_message(chat_id, f"💬 {story['tips']}")
+
     @bot.message_handler(content_types=['location'])
     def receive_location(message: types.Message):
         chat_id = message.chat.id
@@ -115,6 +128,11 @@ def register_handlers(bot: telebot.TeleBot) -> None:
             stops = plan_walk(places, lat, lon, duration_hours)
             if stops:
                 attach_facts(stops)
+                story = generate_story(lat, lon, duration_hours, prompt, stops)
+                if story:
+                    _safe_delete(chat_id, generating_msg.message_id)
+                    _send_story(chat_id, lat, lon, stops, story)
+                    return
                 route_prompt = build_route_prompt(lat, lon, duration_hours, prompt, stops)
             else:
                 route_prompt = build_fallback_prompt(lat, lon, duration_hours, prompt,

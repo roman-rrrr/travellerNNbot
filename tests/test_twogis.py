@@ -46,3 +46,8 @@ def test_search_stops_at_max_pages_and_falls_back_without_fields(monkeypatch):
     assert len(items) == twogis.PAGE_SIZE * twogis.MAX_PAGES
     assert all("fields" not in p for p in seen[config.RETRY_ATTEMPTS:])
     assert seen[-1]["radius"] == twogis.MAX_RADIUS
+
+
+def test_walk_url_uses_lon_lat_order():
+    url = twogis.walk_url(56.1, 44.2, 56.3, 44.4)
+    assert url == "https://2gis.ru/n_novgorod/routeSearch/rsType/pedestrian/from/44.2,56.1/to/44.4,56.3"

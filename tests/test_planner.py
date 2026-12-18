@@ -58,3 +58,33 @@ def test_route_prompt_includes_facts_or_marks_missing():
     assert "справка: Кремль построен в XVI веке." in text
     assert "справка: нет данных" in text
     assert "бери только из поля «справка»" in planner.ROUTE_SYSTEM_PROMPT
+
+
+def _stops(n=2):
+    items = [_item(f"Место {i}", 56.3270 + i * 0.001, 44.006, address_name=f"ул. {i}") for i in range(n)]
+    return planner.plan_walk(planner.extract_places(items, *START), *START, 3)
+
+
+def test_parse_story_valid_and_invalid():
+    ok = ('Вот JSON: {"title": "Т", "intro": "И", "tips": "С", "stops": ['
+          '{"n": 1, "story": "а", "fun_fact": null}, {"n": 2, "story": "б", "fun_fact": "факт"}]}')
+    story = planner.parse_story(ok, 2)
+    assert story["title"] == "Т" and story["stops"][0]["fun_fact"] is None and story["stops"][1]["fun_fact"] == "факт"
+    assert planner.parse_story(ok, 3) is None                       # неверное число остановок
+    assert planner.parse_story('{"stops": [{"story": ""}]}', 1) is None
+    assert planner.parse_story("не json", 1) is None
+    assert planner.parse_story(None, 1) is None
+    assert planner.parse_story('{"stops": [{"story": "а", "fun_fact": "null"}]}', 1)["stops"][0]["fun_fact"] is None
+
+
+def test_format_stop_and_header_keep_code_numbers():
+    stops = _stops(2)
+    story = {"title": "", "intro": "", "tips": "", "stops": [{"story": "рассказ", "fun_fact": "факт"},
+                                                             {"story": "второй", "fun_fact": None}]}
+    first = planner.format_stop(1, stops[0], story["stops"][0])
+    assert first.startswith("1. Место 0") and f"Дорога: {stops[0]['leg_min']} мин" in first
+    assert "💡 Знаете ли вы? факт" in first
+    assert "💡" not in planner.format_stop(2, stops[1], story["stops"][1])
+    assert "Ваш маршрут" in planner.format_header(story, stops)
+    assert "справка" in planner.build_story_prompt(*START, 2, "история", stops) and "ровно 2" in \
+        planner.build_story_prompt(*START, 2, "история", stops)
