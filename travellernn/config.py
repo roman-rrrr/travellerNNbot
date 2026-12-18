@@ -16,8 +16,9 @@ GIGACHAT_AUTH_KEY = os.getenv("GIGACHAT_AUTH_KEY", "").strip()
 GIGACHAT_CLIENT_ID = os.getenv("GIGACHAT_CLIENT_ID")
 GIGACHAT_CLIENT_SECRET = os.getenv("GIGACHAT_CLIENT_SECRET")
 RADIUS = int(os.getenv("RADIUS", "1500"))
-# Необязательно: поиск по интернету (tavily.com) для мест, о которых нет статьи в Википедии
+# Необязательно: поиск через Tavily перед обращением к Википедии
 TAVILY_API_KEY = os.getenv("TAVILY_API_KEY", "").strip()
+LOG_ROUTE_FACTS = os.getenv("LOG_ROUTE_FACTS", "1").strip().lower() in {"1", "true", "yes"}
 # Адрес API: AI Studio (ключ API) или api.giga.chat (OAuth; старый gigachat.devices.sberbank.ru отключается 25.12.2026)
 GIGACHAT_API_URL = os.getenv(
     "GIGACHAT_API_URL",
@@ -25,7 +26,7 @@ GIGACHAT_API_URL = os.getenv(
 GIGACHAT_AUTH_URL = os.getenv("GIGACHAT_AUTH_URL", "https://ngw.devices.sberbank.ru:9443/api/v2/oauth")
 GIGACHAT_SCOPE = os.getenv("GIGACHAT_SCOPE", "GIGACHAT_API_PERS")
 # Модели AI Studio: GigaChat-4-37B-A4B (быстрее), GigaChat-4-708B-A41B (сильнее), GigaChat-3.5-Omni-435B-A28B
-GIGACHAT_MODEL = os.getenv("GIGACHAT_MODEL", "GigaChat-4-37B-A4B" if GIGACHAT_API_KEY else "GigaChat-2-Max")
+GIGACHAT_MODEL = os.getenv("GIGACHAT_MODEL", "GigaChat-4-708B-A41B" if GIGACHAT_API_KEY else "GigaChat-2-Max")
 # Путь к корневому сертификату НУЦ Минцифры (.pem), если сервер им подписан
 GIGACHAT_CA_BUNDLE = os.getenv("GIGACHAT_CA_BUNDLE", "")
 # Проверка TLS: true/false. Пусто = true для ключа API, false для старого OAuth-варианта (как было раньше)

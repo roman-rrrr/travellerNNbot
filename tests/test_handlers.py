@@ -74,6 +74,74 @@ def test_bad_duration_does_not_set_state(bot):
     assert "duration" not in user_data[1]
 
 
+def test_museum_route_replaces_missing_places_without_repeat_search(monkeypatch):
+    names = ["Джо Джо, парк", "Галерея кроссовок", "Заповедные кварталы, музей под открытым небом",
+             "Заповедные кварталы, музей под открытым небом", "Музей усадьбы Гусевых",
+             "Заповедные кварталы, музей под открытым небом", "Дом Эвениуса, музей-театр",
+             "Смотровая площадка", "Музей без данных", "Музей истории"]
+    items = [{"name": name, "id": str(i), "point": {"lat": 56.3 + i * .0002, "lon": 44.0}}
+             for i, name in enumerate(names)]
+    places = handlers.extract_places(handlers.filter_items(items), 56.3, 44.0)
+    assert names[1] not in [p["name"] for p in places]
+    looked_up = []
+
+    def attach(stops):
+        for s in stops:
+            looked_up.append(s["name"])
+            s["facts"] = "" if s["name"] == names[8] else "справка"
+
+    monkeypatch.setattr(handlers, "attach_facts", attach)
+    stops = handlers._with_facts(places, 56.3, 44.0, 3, handlers.interests("музеи, панорамы"))
+    assert {s["name"] for s in stops} == {names[i] for i in [2, 4, 6, 7, 9]}
+    assert len(stops) == 5 and stops[1]["name"] == "Смотровая площадка"
+    assert len(looked_up) == len(set(looked_up))
+    assert all(s["visit_min"] == 20 for s in stops)
+
+
+def test_replacement_uses_spare_candidate(monkeypatch):
+    places = [{"name": name, "rubric": "", "lat": 56.3 + i * .0001, "lon": 44.0}
+              for i, name in enumerate(["Музей первый", "Музей второй"])]
+    def attach(stops):
+        for s in stops:
+            s["facts"] = "справка" if s["name"] == "Музей второй" else ""
+    monkeypatch.setattr(handlers, "attach_facts", attach)
+    stops = handlers._with_facts(places, 56.3, 44.0, .5, ["музей"])
+    assert [s["name"] for s in stops] == ["Музей второй"]
+
+
+def test_route_trace_includes_search_and_model_output(bot, monkeypatch, caplog):
+    from travellernn import audit, config, facts, planner
+
+    monkeypatch.setattr(config, "TAVILY_API_KEY", "tvly-test")
+    monkeypatch.setattr(config, "LOG_ROUTE_FACTS", True)
+    monkeypatch.setattr(handlers, "get_search_plan", lambda p: None)
+    monkeypatch.setattr(handlers, "search_places", lambda *a: [
+        {"id": "1", "name": "Памятник Бугрову", "point": {"lat": 56.3287, "lon": 44.002}}])
+    quote = "На диске изображён Вдовий дом."
+    results = [{"title": "Памятник Бугрову в Нижнем Новгороде", "content": quote,
+                "url": "https://example.org/history?secret=hidden"}]
+    response = types.SimpleNamespace(raise_for_status=lambda: None, json=lambda: {"results": results})
+    monkeypatch.setattr(facts.requests, "post", lambda *a, **kw: response)
+    raw = json.dumps({"tips": "Ветер с Волги", "stops": [
+        {"n": 1, "story": "Найдите изображение дома.", "evidence": quote}]}, ensure_ascii=False)
+    monkeypatch.setattr(planner, "call_gigachat", lambda *a, **kw: raw)
+    caplog.set_level("INFO", logger="travellernn.audit")
+    for msg in [text("личное пожелание"), text("1 час"), loc()]:
+        bot.dispatch(msg)
+    logs = [r.getMessage() for r in caplog.records if r.name == "travellernn.audit"]
+    assert len({line.split()[0] for line in logs}) == 1 and not logs[0].startswith("route=- ")
+    assert audit.route_id.get() == "-"
+    for part in ["Tavily.result", "https://example.org/history", quote, "GigaChat.input",
+                 "GigaChat.raw", "Ветер с Волги", "GigaChat.checked"]:
+        assert part in caplog.text
+    for part in ["tvly-test", "secret=hidden", "личное пожелание", "56.3269"]:
+        assert part not in caplog.text
+    assert "Найдите изображение дома." in bot.sent[-1] and "Ветер" not in bot.sent[-1]
+    monkeypatch.setattr(config, "LOG_ROUTE_FACTS", False)
+    audit.trace("disabled", text="отключено")
+    assert "отключено" not in caplog.text
+
+
 def test_route_flow_and_failure_still_answers_and_cleans_state(bot, monkeypatch):
     items = [{"id": "1", "name": "Кремль", "point": {"lat": 56.3287, "lon": 44.002}}]
     monkeypatch.setattr(handlers, "attach_facts", lambda stops: None)

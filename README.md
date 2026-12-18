@@ -1,47 +1,43 @@
-# travellerNNbot (TouristNN)
+# TouristNN · travellerNNbot
 
-Telegram-бот: строит пешеходный маршрут по Нижнему Новгороду.
-Места берутся из 2GIS Places API, текст маршрута пишет GigaChat.
+Telegram-бот для пеших прогулок по Нижнему Новгороду. Подбирает остановки по интересам, времени и точке старта. Для каждой точки отправляет короткий рассказ и кнопку пешеходного маршрута в 2ГИС.
 
-## Структура
+## Пример прогулки
 
-```
-main.py                  точка входа
-travellernn/config.py    переменные окружения и константы
-travellernn/gigachat.py  клиент GigaChat (токен, chat/completions)
-travellernn/twogis.py    клиент 2GIS (поиск, фильтры)
-travellernn/planner.py   промпты и генерация маршрута
-travellernn/handlers.py  обработчики Telegram
-travellernn/state.py     состояние диалогов
-travellernn/utils.py     вспомогательные функции
-tests/                   pytest
-deploy/                  systemd-юнит для VM
+В [@touristnn_bot](https://t.me/touristnn_bot) отправьте каждую строку отдельным сообщением, дожидаясь ответа.
+
+```text
+/start
+Музеи и панорамы, хочу увидеть место слияния Оки и Волги
+3 часа
+56.30816, 43.98533
 ```
 
-## Запуск
+Это старт с площади Лядова. Вместо координат можно отправить геопозицию Telegram. Состав маршрута зависит от выдачи сервисов.
 
-```
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-cp .env.example .env   # заполнить ключи
-python main.py
-```
+## Локальный запуск
 
-## Тесты
-
-```
-pip install -r requirements-dev.txt
-python -m pytest
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+cp -n .env.example .env
 ```
 
-## Бесплатный хостинг (VM Oracle Cloud Always Free, long polling)
+Заполните `.env` и запустите `.venv/bin/python main.py`. Для одного токена запускайте только одну копию бота. Не публикуйте `.env`.
 
-```
-sudo mkdir -p /opt/travellernn && sudo chown ubuntu: /opt/travellernn
-git clone https://github.com/roman-rrrr/travellerNNbot /opt/travellernn
-cd /opt/travellernn && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-cp .env.example .env && nano .env
-sudo cp deploy/travellernn.service /etc/systemd/system/
-sudo systemctl daemon-reload && sudo systemctl enable --now travellernn
-journalctl -u travellernn -f
-```
+| Переменная | Назначение |
+| --- | --- |
+| `BOT_TOKEN` | Токен Telegram от @BotFather |
+| `DGIS_API_KEY` | Ключ 2ГИС Places API |
+| `GIGACHAT_API_KEY` | Ключ AI Studio. Альтернативный OAuth описан в `.env.example` |
+| `TAVILY_API_KEY` | Необязательный ключ [Tavily](https://app.tavily.com/) для веб-поиска |
+| `LOG_ROUTE_FACTS` | По умолчанию включён. Задайте `0`, чтобы не записывать места, справки и ответы модели |
+
+## Как устроен маршрут
+
+- `handlers.py` ведёт диалог. `twogis.py` ищет и фильтрует места, `local_places.py` уточняет отдельные объекты.
+- `planner.py` выбирает остановки, рассчитывает переходы и проверяет ответ GigaChat. Один осмотр занимает 20 минут по плану. Время пути приблизительное, без учёта реальных переходов и очередей.
+- `facts.py` ищет справки в Tavily, затем в русской Википедии. `gigachat.py` обращается к модели. Перед визитом проверьте доступность экспозиции.
+- Все модули лежат в `travellernn/`. Для разбора ответа найдите записи с одним `route=` и сравните `GigaChat.input`, `GigaChat.raw` и `GigaChat.checked`.
+
+Тесты можно запустить через `.venv/bin/python -m pip install -r requirements-dev.txt` и `.venv/bin/python -m pytest`. Пример службы systemd для сервера находится в `deploy/travellernn.service`.

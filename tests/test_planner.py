@@ -1,3 +1,5 @@
+import json
+
 from travellernn import planner
 
 
@@ -65,6 +67,44 @@ def _stops(n=2):
     return planner.plan_walk(planner.extract_places(items, *START), *START, 3)
 
 
+def test_story_requires_local_quotes_and_rejects_unsupported_numbers(monkeypatch):
+    stops = _stops(3)
+    quote = "На диске изображён Вдовий дом."
+    stops[0]["facts"] = quote
+    stops[1]["facts"] = "Дом построили на средства купцов."
+    calls = []
+
+    def answer(prompt, **kwargs):
+        calls.append(prompt)
+        assert kwargs["temperature"] == 0.2
+        return json.dumps({"tips": "У стены тише", "intro": "Любая обувь подойдёт.",
+                           "stops": [
+                               {"n": 1, "story": "Диск появился в 1900 году.", "evidence": quote},
+                               {"n": 2, "story": "Здесь есть диск.", "evidence": quote},
+                               {"n": 3, "story": "Здесь тихо.", "evidence": quote}]})
+
+    monkeypatch.setattr(planner, "call_gigachat", answer)
+    story = planner.generate_story(*START, 2, "история", stops)
+    assert len(calls) == 2 and "Исправь остановки [1, 2]" in calls[1]
+    assert not story["tips"] and not story["intro"]
+    assert all(not item["story"] for item in story["stops"])
+    assert "Дорога:" in planner.format_stop(1, stops[0], story["stops"][0])
+
+
+def test_valid_story_preserves_verified_details(monkeypatch):
+    stops = _stops(1)
+    quote = "На диске изображён Вдовий дом."
+    fact = "У памятника есть бронзовый диск."
+    stops[0]["facts"] = quote + " " + fact
+    item = {"n": 1, "story": "Найдите Вдовий дом на диске.", "evidence": quote, "fun_fact": fact}
+    monkeypatch.setattr(planner, "call_gigachat", lambda *a, **k: json.dumps({"stops": [item]}))
+    story = planner.generate_story(*START, 1, "история", stops)
+    assert story["stops"][0] == {"story": item["story"], "fun_fact": fact}
+    item["fun_fact"] = "У стены тише."
+    assert planner.generate_story(*START, 1, "история", stops)["stops"][0]["fun_fact"] is None
+    assert planner.parse_story('{"stops":[{"n":2,"story":"А"},{"n":1,"story":"Б"}]}', 2) is None
+
+
 def test_parse_story_valid_and_invalid():
     ok = ('Вот JSON: {"title": "Т", "intro": "И", "tips": "С", "stops": ['
           '{"n": 1, "story": "а", "fun_fact": null}, {"n": 2, "story": "б", "fun_fact": "факт"}]}')
@@ -75,6 +115,20 @@ def test_parse_story_valid_and_invalid():
     assert planner.parse_story("не json", 1) is None
     assert planner.parse_story(None, 1) is None
     assert planner.parse_story('{"stops": [{"story": "а", "fun_fact": "null"}]}', 1)["stops"][0]["fun_fact"] is None
+
+
+def test_full_reference_allows_year_and_paraphrase_but_not_table_debris():
+    quote = "Здесь сохранились деревянные дома."
+    stops = _stops(1)
+    stops[0]["facts"] = quote + " Проект работает с 2019 года. В квартале есть церковь."
+    item = {"story": "Проект стартовал в 2019 году.", "evidence": quote,
+            "fun_fact": "На территории квартала расположена церковь."}
+    story = {"title": "", "intro": "", "stops": [item]}
+    assert not planner._check_story(story, stops)
+    assert "2019" in item["story"] and "церковь" in item["fun_fact"]
+    item.update(evidence=quote, fun_fact="Статус Объект культурного наследия народовРФ.")
+    planner._check_story(story, stops)
+    assert item["fun_fact"] is None
 
 
 def test_format_stop_and_header_keep_code_numbers():

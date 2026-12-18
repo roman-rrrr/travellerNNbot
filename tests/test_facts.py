@@ -48,6 +48,25 @@ def test_trim_cuts_at_sentence():
     assert len(out) <= facts.MAX_CHARS and out.endswith(".")
 
 
+def test_short_name_and_source_budget(monkeypatch):
+    sent = _tavily(monkeypatch, [
+        {"title": "Джо Джо в Нижнем Новгороде", "content": "Описание парка. " * 200},
+        {"title": "Джо Джо в Нижнем Новгороде", "content": "Дополнительная информация."},
+    ])
+    result = facts.tavily_lookup("Джо Джо, парк")
+    assert len(sent) == 1 and len(result) <= 2000
+    assert "Дополнительная информация." in result
+
+
+def test_clean_excerpt_preserves_history_and_removes_noise():
+    raw = ("# Усадьба Гусевых ТипАрхитектурный ансамбль Строительство 1888—1907годы "
+           "Статус Объект культурного наследия народовРФ\n"
+           "НАПИСАТЬ МЕНЕДЖЕРУ Купить кроссовки\n<b>Дом отреставрирован.</b>")
+    text = facts.clean_excerpt(raw)
+    assert "1888—1907 годы" in text and "Дом отреставрирован." in text
+    assert "Статус" not in text and "кроссовки" not in text
+
+
 def test_http_headers_are_latin1_safe():
     for value in facts.HEADERS.values():
         value.encode("latin-1")  # иначе requests падает на каждом запросе: 'latin-1' codec can't encode
@@ -70,20 +89,29 @@ def _tavily(monkeypatch, results, key="tvly-test"):
     return sent
 
 
-def test_tavily_used_only_when_wikipedia_has_nothing(monkeypatch):
+def test_tavily_precedes_wikipedia_and_supplies_story_prompt(monkeypatch):
+    from travellernn import planner
     results = [{"title": "Музей Двойное дно в Нижнем Новгороде", "content": "Музей посвящён фальшивомонетничеству."},
                {"title": "Другой город", "content": "Двойное дно в Москве."}]
     sent = _tavily(monkeypatch, results)
-    monkeypatch.setattr(requests, "get", lambda *a, **k: Resp({}))
-    text = facts.lookup("Двойное дно, музей")
-    assert text == "Музей посвящён фальшивомонетничеству."
+    monkeypatch.setattr(facts, "wiki_lookup", lambda name: "Wikipedia")
+    stops = [dict(name="Двойное дно, музей", address="", rubric="", leg_min=5, visit_min=20)]
+    facts.attach_facts(stops)
+    assert stops[0]["facts"] == "Музей посвящён фальшивомонетничеству."
+    assert stops[0]["facts"] in planner.build_story_prompt(56, 44, 1, "музеи", stops)
     url, body, headers = sent[0]
     assert url == "https://api.tavily.com/search" and headers["Authorization"] == "Bearer tvly-test"
     assert body["search_depth"] == "basic" and body["include_answer"] is False
-    sent.clear()
+
+
+def test_wiki_fallback_for_unrelated_results_or_missing_key(monkeypatch):
+    sent = _tavily(monkeypatch, [{"content": "Двойное дно в Москве."}])
     monkeypatch.setattr(requests, "get", lambda *a, **k: Resp({"1": _page("Двойное дно", "Музей в Нижнем Новгороде.")}))
     assert facts.lookup("Двойное дно, музей") == "Музей в Нижнем Новгороде."
-    assert sent == []  # Википедия нашла статью: платный поиск не вызываем
+    assert len(sent) == 1
+    sent = _tavily(monkeypatch, [], key="")
+    assert facts.lookup("Двойное дно, музей") == "Музей в Нижнем Новгороде."
+    assert sent == []
 
 
 def test_tavily_disabled_without_key_and_safe_on_errors(monkeypatch):
